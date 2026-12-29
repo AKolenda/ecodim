@@ -34,8 +34,11 @@ class DimService : AccessibilityService() {
     // check. The schedule only acts when this flips, so manual on/off in between is respected.
     private var lastInWindow: Boolean? = null
 
+    private var clockReceiverRegistered = false
     private val clockReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = checkSchedule()
+        override fun onReceive(context: Context, intent: Intent) {
+            if (clockReceiverRegistered) checkSchedule()
+        }
     }
 
     override fun onServiceConnected() {
@@ -43,26 +46,35 @@ class DimService : AccessibilityService() {
         windowManager = getSystemService(WindowManager::class.java)
         scope = MainScope()
 
-        val clockFilter = IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(Intent.ACTION_TIME_CHANGED)
-            addAction(Intent.ACTION_TIMEZONE_CHANGED)
-        }
-        ContextCompat.registerReceiver(this, clockReceiver, clockFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
-
         scope.launch {
             combine(Dimmer.active, Dimmer.level, Dimmer.warmth, ::Triple).collect { (on, level, warmth) ->
                 render(on, level, warmth)
             }
         }
         scope.launch {
-            Dimmer.schedule.collect {
+            Dimmer.schedule.collect { schedule ->
+                setClockReceiverEnabled(schedule.enabled)
                 lastInWindow = null
                 checkSchedule()
             }
         }
         connected = true
         Dimmer.setServiceRunning(true)
+    }
+
+    private fun setClockReceiverEnabled(enabled: Boolean) {
+        if (clockReceiverRegistered == enabled) return
+        if (enabled) {
+            val clockFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            ContextCompat.registerReceiver(this, clockReceiver, clockFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        } else {
+            unregisterReceiver(clockReceiver)
+        }
+        clockReceiverRegistered = enabled
     }
 
     private fun checkSchedule() {
@@ -146,7 +158,7 @@ class DimService : AccessibilityService() {
         if (!connected) return
         connected = false
         scope.cancel()
-        runCatching { unregisterReceiver(clockReceiver) }
+        setClockReceiverEnabled(false)
         overlay?.let { view ->
             view.animate().cancel()
             removeOverlay(view)
