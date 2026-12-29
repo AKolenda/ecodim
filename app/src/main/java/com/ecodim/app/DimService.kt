@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /**
@@ -51,9 +52,9 @@ class DimService : AccessibilityService() {
         ContextCompat.registerReceiver(this, clockReceiver, clockFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         scope.launch {
-            combine(Dimmer.active, Dimmer.level, Dimmer.warmth, ::Triple).collect { (on, level, warmth) ->
-                render(on, level, warmth)
-            }
+            combine(Dimmer.active, Dimmer.level, Dimmer.warmth, ::Triple)
+                .distinctUntilChanged { old, new -> !old.first && !new.first }
+                .collect { (on, level, warmth) -> render(on, level, warmth) }
         }
         scope.launch {
             Dimmer.schedule.collect {
