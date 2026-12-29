@@ -4,7 +4,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import android.provider.Settings
-import android.service.quicksettings.TileService
 import android.text.TextUtils
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +28,6 @@ object Dimmer {
     private const val KEY_SCHEDULE_START = "schedule_start"
     private const val KEY_SCHEDULE_END = "schedule_end"
 
-    private lateinit var appContext: Context
     private lateinit var prefs: SharedPreferences
 
     private val _active = MutableStateFlow(false)
@@ -48,8 +46,7 @@ object Dimmer {
     val serviceRunning: StateFlow<Boolean> = _serviceRunning.asStateFlow()
 
     fun init(context: Context) {
-        appContext = context.applicationContext
-        prefs = appContext.getSharedPreferences("ecodim", Context.MODE_PRIVATE)
+        prefs = context.applicationContext.getSharedPreferences("ecodim", Context.MODE_PRIVATE)
         _active.value = prefs.getBoolean(KEY_ACTIVE, false)
         _level.value = prefs.getFloat(KEY_LEVEL, 0.5f).coerceIn(MIN_LEVEL, MAX_LEVEL)
         _warmth.value = prefs.getFloat(KEY_WARMTH, 0f).coerceIn(0f, 1f)
@@ -67,7 +64,6 @@ object Dimmer {
         if (_active.value == on) return
         _active.value = on
         prefs.edit { putBoolean(KEY_ACTIVE, on) }
-        refreshTile()
     }
 
     fun toggle() = setActive(!_active.value)
@@ -77,7 +73,6 @@ object Dimmer {
         if (_level.value == clamped) return
         _level.value = clamped
         prefs.edit { putFloat(KEY_LEVEL, clamped) }
-        refreshTile()
     }
 
     fun nudge(delta: Float) = setLevel(((_level.value + delta) * 100).roundToInt() / 100f)
@@ -99,7 +94,6 @@ object Dimmer {
 
     internal fun setServiceRunning(running: Boolean) {
         _serviceRunning.value = running
-        refreshTile()
     }
 
     /**
@@ -115,12 +109,5 @@ object Dimmer {
         ) ?: return false
         val splitter = TextUtils.SimpleStringSplitter(':').apply { setString(enabled) }
         return splitter.any { ComponentName.unflattenFromString(it) == expected }
-    }
-
-    private fun refreshTile() {
-        // Best effort: some launchers throw if the tile was never added.
-        runCatching {
-            TileService.requestListeningState(appContext, ComponentName(appContext, DimTileService::class.java))
-        }
     }
 }
